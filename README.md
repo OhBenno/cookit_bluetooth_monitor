@@ -1,5 +1,7 @@
 # CookIt Bluetooth Monitor
 
+![CookIt Bluetooth Monitor](docs/screenshot.png)
+
 A Windows desktop monitor for **MW2 / iCooker-style Bluetooth cooking
 temperature probes** (the "Apple Store style" BLE meat probe).
 
