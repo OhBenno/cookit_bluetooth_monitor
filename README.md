@@ -1,5 +1,8 @@
 # CookIt Bluetooth Monitor
 
+**Windows binary:** grab the latest `CookItMonitor-win-x64.zip` from the [Releases](../../releases) page (push a `v*` tag to publish a new one).
+
+
 ![CookIt Bluetooth Monitor](docs/screenshot.png)
 
 A Windows desktop monitor for **MW2 / iCooker-style Bluetooth cooking
