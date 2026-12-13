@@ -266,9 +266,6 @@ class TempChart : Control
             g.FillRectangle(bb, bgr);
         g.DrawString(badge, bf, new SolidBrush(Theme.Accent), bgr.X + 6, bgr.Y + 3);
 
-        using (var lb = new SolidBrush(Theme.Accent))
-            g.FillEllipse(lb, plot.X + 4, plot.Y - 20, 8, 8);
-        g.DrawString("probe", Font, dimB, plot.X + 16, plot.Y - 24);
     }
 }
 
