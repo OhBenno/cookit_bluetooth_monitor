@@ -365,8 +365,9 @@ class BleProbe
 // ------------------------------------------------------------------ main form
 class MainForm : Form
 {
-    // calibration (verified 2026-12-07 vs the iCooker app)
-    const double CalA = -0.07259, CalB = 108.92;
+    // calibration 2026-12-13: rolling boil 100.0C @ raw 307 + room air 22.0C @ raw 1267
+    // (old 2026-12-07 fit was off at the hot end: read 86.6C in boiling water)
+    const double CalA = -0.08125, CalB = 124.94;
 
     static readonly string ConfigFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
