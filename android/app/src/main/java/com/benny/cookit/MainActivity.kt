@@ -17,6 +17,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.Intent
+import android.app.PendingIntent
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -303,6 +304,7 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("MissingPermission")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getBooleanExtra("dismiss_alarm", false)) handler.post { stopAlarm() }
 
         window.statusBarColor = android.graphics.Color.parseColor("#1E1A17")
         window.navigationBarColor = android.graphics.Color.parseColor("#1E1A17")
@@ -320,6 +322,12 @@ class MainActivity : ComponentActivity() {
 
         setContent { CookItTheme { MainUi(this) } }
         requestPerms()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("dismiss_alarm", false)) handler.post { stopAlarm() }
     }
 
     private fun requestPerms() {
@@ -416,14 +424,34 @@ class MainActivity : ComponentActivity() {
             v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 250, 600), 0))
         } catch (_: Exception) {}
         try {
+            val open = PendingIntent.getActivity(this, 101,
+                Intent(this, MainActivity::class.java)
+                    .putExtra("dismiss_alarm", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val n = NotificationCompat.Builder(this, "cook_alarm")
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle("Target reached!")
                 .setContentText("Pull the meat at ${tgt.toInt()}F")
                 .setPriority(NotificationManager.IMPORTANCE_HIGH)
                 .setAutoCancel(true)
+                .setContentIntent(open)
+                .addAction(0, "Dismiss", open)
                 .build()
             getSystemService(NotificationManager::class.java).notify(1, n)
+        } catch (_: Exception) {}
+    }
+
+    fun stopAlarm() {
+        if (!alarmFired) return
+        alarmFired = false
+        ledOn = false
+        log("--- alarm dismissed ---")
+        try {
+            (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel()
+        } catch (_: Exception) {}
+        try {
+            getSystemService(NotificationManager::class.java).cancel(1)
         } catch (_: Exception) {}
     }
 
@@ -796,6 +824,16 @@ fun CookPlanCard(a: MainActivity) {
             Spacer(Modifier.width(8.dp))
             Text(if (a.alarmFired) "REACHED" else if (a.alarmOn) "armed" else "off",
                 color = T.Dim, fontSize = 11.sp)
+        }
+        if (a.alarmFired) {
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = { a.stopAlarm() },
+                colors = ButtonDefaults.buttonColors(containerColor = T.Red),
+                modifier = Modifier.fillMaxWidth().height(52.dp))
+            {
+                Text("STOP ALARM", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
         }
     }
     LaunchedEffect(a.alarmFired) {
