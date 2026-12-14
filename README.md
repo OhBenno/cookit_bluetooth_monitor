@@ -3,7 +3,7 @@
 **Android app** for MW2 / iCooker-style Bluetooth cooking temperature probes
 (the "Apple Store style" BLE meat probe — e.g. the Masterbuilt MW2 probe).
 
-![CookIt Monitor](docs/screenshot.png)
+![CookIt Monitor on Pixel](docs/screenshot-android.png)
 
 Native **Kotlin + Jetpack Compose** app: smoky-brown / burnt-orange theme,
 live chart with target line, cook-plan presets and a time-to-target estimator.
@@ -55,6 +55,8 @@ notifications (target alarm).
 - The probe **stops advertising while on its charging dock** — undock it to connect
 
 ## Windows version (legacy)
+
+![CookIt Bluetooth Monitor desktop](docs/screenshot.png)
 
 A WinForms desktop version (`Program.cs`, .NET 10 single-file exe) lives in this
 repo for PC use — same protocol, same theme, same cook plan. Build with:

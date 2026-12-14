@@ -250,7 +250,6 @@ class Ble(private val ctx: Context) {
             }
             override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
                 android.util.Log.d("CookIt", "onDescriptorWrite ${d.characteristic.uuid} status=$status")
-                onStatus?.invoke("CCCD ${d.characteristic.uuid.toString().takeLast(4)} write: $status")
             }
         }, BluetoothDevice.TRANSPORT_LE)
     }
