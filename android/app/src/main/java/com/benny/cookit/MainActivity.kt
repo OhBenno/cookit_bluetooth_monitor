@@ -48,7 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -151,7 +152,7 @@ class Ble(private val ctx: Context) {
     var onConnected: ((Boolean) -> Unit)? = null
     var onDevices: ((List<BluetoothDevice>) -> Unit)? = null
 
-    private val manager = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+    private val manager by lazy { ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager }
     private val adapter: BluetoothAdapter? get() = manager.adapter
     private var gatt: BluetoothGatt? = null
     private var scanCb: ScanCallback? = null
@@ -163,14 +164,20 @@ class Ble(private val ctx: Context) {
     fun startScan() {
         val found = LinkedHashMap<String, BluetoothDevice>()
         onDevices?.invoke(emptyList())
+        val seenOther = LinkedHashMap<String, String>()
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, r: ScanResult) {
                 val d = r.device
-                val name = r.scanRecord?.deviceName ?: d.name
-                if (name != null && name.startsWith("MW2", ignoreCase = true) &&
-                    !found.containsKey(d.address)) {
-                    found[d.address] = d
-                    onDevices?.invoke(found.values.toList())
+                val name = r.scanRecord?.deviceName ?: d.name ?: return
+                if (name.contains("MW2", ignoreCase = true)) {
+                    if (!found.containsKey(d.address)) {
+                        found[d.address] = d
+                        onDevices?.invoke(found.values.toList())
+                        onStatus?.invoke("probe found: $name (${d.address})")
+                    }
+                } else if (!seenOther.containsKey(d.address)) {
+                    seenOther[d.address] = name
+                    onStatus?.invoke("ble: $name (${d.address})")
                 }
             }
         }
