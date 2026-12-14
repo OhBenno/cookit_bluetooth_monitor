@@ -10,17 +10,17 @@ namespace Mw2Monitor;
 // ------------------------------------------------------------------ theme
 static class Theme
 {
-    public static readonly Color Bg        = Color.FromArgb(14, 16, 22);
-    public static readonly Color Panel     = Color.FromArgb(24, 27, 35);
-    public static readonly Color PanelEdge = Color.FromArgb(40, 45, 57);
-    public static readonly Color Hover     = Color.FromArgb(36, 41, 53);
-    public static readonly Color Text      = Color.FromArgb(232, 234, 240);
-    public static readonly Color Dim       = Color.FromArgb(139, 147, 167);
-    public static readonly Color Accent    = Color.FromArgb(255, 210, 63);   // yellow
+    public static readonly Color Bg        = Color.FromArgb(30, 26, 23);     // deep smoky brown
+    public static readonly Color Panel     = Color.FromArgb(43, 37, 32);     // card brown
+    public static readonly Color PanelEdge = Color.FromArgb(64, 54, 45);
+    public static readonly Color Hover     = Color.FromArgb(58, 49, 41);
+    public static readonly Color Text      = Color.FromArgb(244, 237, 228);  // warm cream
+    public static readonly Color Dim       = Color.FromArgb(158, 143, 127);  // warm grey
+    public static readonly Color Accent    = Color.FromArgb(244, 119, 46);   // burnt orange
     public static readonly Color Cyan      = Color.FromArgb(79, 195, 247);
-    public static readonly Color Green     = Color.FromArgb(53, 208, 127);
-    public static readonly Color Red       = Color.FromArgb(255, 85, 102);
-    public static readonly Color Grid      = Color.FromArgb(42, 47, 58);
+    public static readonly Color Green     = Color.FromArgb(76, 201, 138);
+    public static readonly Color Red       = Color.FromArgb(232, 64, 78);    // target red
+    public static readonly Color Grid      = Color.FromArgb(56, 48, 41);
 
     public static Font F(float size, bool bold = false) =>
         new("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular);
@@ -77,9 +77,9 @@ class TempGauge : Control
             using var p = new System.Drawing.Pen(c, 10);
             g.DrawArc(p, rect, (float)(start + f0 * sweep), (float)((f1 - f0) * sweep));
         }
-        Zone(lo, UseF ? 140 : 60, Theme.Cyan);
-        Zone(UseF ? 140 : 60, UseF ? 180 : 82, Theme.Green);
-        Zone(UseF ? 180 : 82, hi, Theme.Red);
+        Zone(lo, UseF ? 140 : 60, Color.FromArgb(94, 79, 66));   // muted smoke
+        Zone(UseF ? 140 : 60, UseF ? 180 : 82, Theme.Accent);    // cooking orange
+        Zone(UseF ? 180 : 82, hi, Theme.Red);                    // pull-it red
 
         using var tickPen = new System.Drawing.Pen(Theme.Dim, 1);
         using var brush = new SolidBrush(Theme.Dim);
@@ -104,7 +104,7 @@ class TempGauge : Control
             {
                 double a = (start + (tv - lo) / (hi - lo) * sweep) * Math.PI / 180;
                 double cx = rect.X + rect.Width / 2.0, cy = rect.Y + rect.Height / 2.0;
-                using var pen = new System.Drawing.Pen(Theme.Accent, 3);
+                using var pen = new System.Drawing.Pen(Theme.Red, 3);
                 g.DrawLine(pen, (float)(cx + (d / 2.0 - 3) * Math.Cos(a)), (float)(cy + (d / 2.0 - 3) * Math.Sin(a)),
                                (float)(cx + (d / 2.0 - 13) * Math.Cos(a)), (float)(cy + (d / 2.0 - 13) * Math.Sin(a)));
             }
@@ -239,7 +239,7 @@ class TempChart : Control
             { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash };
             int yy = (int)Y(tgt);
             g.DrawLine(tp, plot.X, yy, plot.Right, yy);
-            g.DrawString($"target {ToDisp(tgt):0.#}\u00B0{(UseF ? "F" : "C")}", Theme.F(8, true),
+            g.DrawString($"remove at {ToDisp(tgt):0.#}\u00B0{(UseF ? "F" : "C")}", Theme.F(8, true),
                 new SolidBrush(Theme.Red), plot.X + 6, yy - 18);
         }
 
@@ -399,6 +399,9 @@ class MainForm : Form
     Button _scanBtn = null!, _connBtn = null!, _unitBtn = null!;
     NumericUpDown _target = null!;
     CheckBox _alarmChk = null!, _csvChk = null!;
+    ComboBox _meat = null!, _done = null!;
+    Label _removeLbl = null!, _estLbl = null!;
+    readonly List<(DateTime T, double F)> _ramp = new();   // rolling 10-min tip-F window for the estimator
     TextBox _log = null!;
     readonly List<double> _all = new();
     double _min = double.MaxValue, _max = double.MinValue, _sum;
@@ -517,7 +520,7 @@ class MainForm : Form
         var left = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
         left.RowStyles.Add(new RowStyle(SizeType.Absolute, 214));   // probe readout
         left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));    // gauge (absorbs slack)
-        left.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));    // alarm
+        left.RowStyles.Add(new RowStyle(SizeType.Absolute, 190));   // cook plan
         root.Controls.Add(left, 0, 1);
 
         // -- probe readout
@@ -528,7 +531,7 @@ class MainForm : Form
             new RowStyle(SizeType.Percent, 100));
         _bigTemp = new Label
         {
-            Text = "--", Font = Theme.F(42, true), ForeColor = Theme.Accent,
+            Text = "--", Font = Theme.F(42, true), ForeColor = Theme.Text,
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter
         };
         _subInfo = new Label
@@ -557,38 +560,67 @@ class MainForm : Form
         gaugeBody.Controls.Add(_gauge);
         left.Controls.Add(gaugeBox, 0, 1);
 
-        // -- alarm
-        var alarmBox = Section("Alarm", out var alarmBody);
-        var aGrid = Grid(1, new RowStyle(SizeType.Absolute, 36), new RowStyle(SizeType.Absolute, 18));
+        // -- cook plan (meat + desired finish + estimator)
+        var planBox = Section("Cook plan", out var planBody);
+        var pg = Grid(1,
+            new RowStyle(SizeType.Absolute, 30),
+            new RowStyle(SizeType.Absolute, 30),
+            new RowStyle(SizeType.Absolute, 24),
+            new RowStyle(SizeType.Absolute, 26),
+            new RowStyle(SizeType.Absolute, 36));
+
+        var mRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        mRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 50));
+        mRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        mRow.Controls.Add(FieldCap("Meat"), 0, 0);
+        _meat = MkCombo();
+        mRow.Controls.Add(_meat, 1, 0);
+
+        var dRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        dRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 50));
+        dRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        dRow.Controls.Add(FieldCap("Done"), 0, 0);
+        _done = MkCombo();
+        dRow.Controls.Add(_done, 1, 0);
+
+        _removeLbl = new Label
+        {
+            Text = "Remove at \u2014", ForeColor = Theme.Red, Dock = DockStyle.Fill,
+            Font = Theme.F(10, true), TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(3, 2, 0, 0)
+        };
+        _estLbl = new Label
+        {
+            Text = "Est. time \u2014", ForeColor = Theme.Dim, Dock = DockStyle.Fill,
+            Font = Theme.F(9), TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(3, 0, 0, 0)
+        };
+
         var aRow = new FlowLayoutPanel { Dock = DockStyle.Fill };
-        _alarmChk = new CheckBox { Text = "target", ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 8, 4, 0) };
+        _alarmChk = new CheckBox { Text = "alarm", ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 8, 4, 0) };
         _target = new NumericUpDown
         {
-            Minimum = 0, Maximum = 300, Value = 74, Width = 64,
+            Minimum = 0, Maximum = 300, Value = 74, Width = 64, DecimalPlaces = 1,
             BackColor = Theme.Bg, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle,
             Margin = new Padding(0, 4, 8, 0)
         };
         _alarmLed = MakeLed(); _alarmLed.Margin = new Padding(6, 6, 8, 0);
-        var armBtn = MkBtn("Arm", () =>
-        {
-            _alarmOn = _alarmChk.Checked;
-            _gauge.TargetC = _chart.TargetC = _alarmOn ? (double)_target.Value : null;
-            _alarmFired = false;
-            if (!_alarmOn) { _blink.Stop(); DrawLed(_alarmLed, Theme.PanelEdge); }
-            Log(_alarmOn ? $"alarm armed at {_target.Value:0}\u00B0{(_useF ? "F" : "C")}" : "alarm disarmed");
-            _gauge.Invalidate(); _chart.Invalidate();
-        });
+        var armBtn = MkBtn("Arm", ArmTarget);
         armBtn.Height = 28;
         aRow.Controls.AddRange(new Control[] { _alarmChk, _target, _alarmLed, armBtn });
-        var hint = new Label
-        {
-            Text = "beeps + flashes LED when target is reached",
-            ForeColor = Theme.Dim, Dock = DockStyle.Fill, Font = Theme.F(8)
-        };
-        aGrid.Controls.Add(aRow, 0, 0);
-        aGrid.Controls.Add(hint, 0, 1);
-        alarmBody.Controls.Add(aGrid);
-        left.Controls.Add(alarmBox, 0, 2);
+
+        pg.Controls.Add(mRow, 0, 0);
+        pg.Controls.Add(dRow, 0, 1);
+        pg.Controls.Add(_removeLbl, 0, 2);
+        pg.Controls.Add(_estLbl, 0, 3);
+        pg.Controls.Add(aRow, 0, 4);
+        planBody.Controls.Add(pg);
+        left.Controls.Add(planBox, 0, 2);
+
+        foreach (var pr in Presets) _meat.Items.Add(pr.Name);
+        _meat.SelectedIndexChanged += (_, _) => MeatChanged();
+        _done.SelectedIndexChanged += (_, _) => DoneChanged();
+        _meat.SelectedIndex = 1;   // default: St. Louis-Style Ribs
 
 
         // ================= centre: chart
@@ -691,8 +723,111 @@ class MainForm : Form
         b.FlatAppearance.BorderSize = 1;
         b.FlatAppearance.MouseOverBackColor = Theme.Hover;
         b.FlatAppearance.MouseDownBackColor = Theme.PanelEdge;
+        b.Resize += (_, _) => { if (b.Width > 28 && b.Height > 28) b.Region = new Region(Theme.RoundRect(new Rectangle(0, 0, b.Width, b.Height), 14)); };
         b.Click += (_, _) => onClick();
         return b;
+    }
+
+    static Label FieldCap(string s) => new()
+    {
+        Text = s, ForeColor = Theme.Dim, Font = Theme.F(8.5f, true),
+        Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(0, 0, 6, 0)
+    };
+
+    static ComboBox MkCombo()
+    {
+        var c = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            BackColor = Theme.Bg, ForeColor = Theme.Text, Font = Theme.F(9),
+            Margin = new Padding(0, 3, 0, 3), FlatStyle = FlatStyle.Flat
+        };
+        c.FlatAppearance.BorderColor = Theme.PanelEdge;
+        return c;
+    }
+
+    sealed record MeatPreset(string Name, (string Label, double TargetF)[] Doneness);
+
+    static readonly MeatPreset[] Presets =
+    {
+        new("Free cook (manual)",   new[] { ("manual \u2014 set target below", -1.0) }),
+        new("St. Louis-Style Ribs", new[] { ("Tender (195\u00B0F)", 195.0), ("Fall-off-bone (203\u00B0F)", 203.0), ("Competition-style (205\u00B0F)", 205.0) }),
+        new("Pork Butt / Shoulder", new[] { ("Sliced (190\u00B0F)", 190.0), ("Pulled (200\u00B0F)", 200.0), ("Burnt Ends (205\u00B0F)", 205.0) }),
+        new("Beef Brisket",         new[] { ("Sliced (195\u00B0F)", 195.0), ("Pulled (203\u00B0F)", 203.0), ("Competition (205\u00B0F)", 205.0) }),
+        new("Beef Rib / Prime Rib", new[] { ("Rare (126\u00B0F)", 126.0), ("Med-Rare (133\u00B0F)", 133.0), ("Medium (143\u00B0F)", 143.0), ("Well (152\u00B0F)", 152.0) }),
+        new("Steak (Beef)",         new[] { ("Med-Rare (133\u00B0F)", 133.0), ("Medium (143\u00B0F)", 143.0), ("Med-Well (150\u00B0F)", 150.0) }),
+        new("Pork Loin / Chops",    new[] { ("Medium (145\u00B0F)", 145.0), ("Well (152\u00B0F)", 152.0) }),
+        new("Chicken (Whole)",      new[] { ("Breast (165\u00B0F)", 165.0), ("Thigh & Legs (175\u00B0F)", 175.0) }),
+        new("Turkey",               new[] { ("Breast (165\u00B0F)", 165.0), ("Thigh (175\u00B0F)", 175.0) }),
+        new("Lamb",                 new[] { ("Med-Rare (138\u00B0F)", 138.0), ("Medium (145\u00B0F)", 145.0) }),
+        new("Fish",                 new[] { ("Flaky (130\u00B0F)", 130.0), ("Well Done (140\u00B0F)", 140.0) }),
+        new("Potato / Veg",         new[] { ("Tender (190\u00B0F)", 190.0), ("Baked (205\u00B0F)", 205.0) }),
+    };
+
+    void MeatChanged()
+    {
+        _done.Items.Clear();
+        if (_meat.SelectedItem is not MeatPreset pr) return;
+        foreach (var d in pr.Doneness) _done.Items.Add(d.Label);
+        _done.SelectedIndex = pr.Name.StartsWith("Free cook") ? 0 : Math.Min(1, _done.Items.Count - 1);
+    }
+
+    void DoneChanged()
+    {
+        if (_meat.SelectedItem is not MeatPreset pr || _done.SelectedIndex < 0) return;
+        var (label, tF) = pr.Doneness[_done.SelectedIndex];
+        if (tF < 0) { Log("manual cook \u2014 set target with the spinner"); UpdatePlan(null); return; }
+        _target.Value = (decimal)Math.Round((tF - 32) * 5 / 9, 1);
+        _alarmChk.Checked = true;
+        ArmTarget();
+        Log($"cook plan: {pr.Name} \u2014 {label}");
+        UpdatePlan(null);
+    }
+
+    void ArmTarget()
+    {
+        _alarmOn = _alarmChk.Checked;
+        _gauge.TargetC = _chart.TargetC = _alarmOn ? (double)_target.Value : null;
+        _alarmFired = false;
+        if (!_alarmOn) { _blink.Stop(); DrawLed(_alarmLed, Theme.PanelEdge); }
+        Log(_alarmOn ? $"alarm armed at {Disp((double)_target.Value):0.#}\u00B0{(_useF ? "F" : "C")}" : "alarm disarmed");
+        _gauge.Invalidate(); _chart.Invalidate();
+        UpdatePlan(null);
+    }
+
+    /// <summary>Removes-at label + minutes-to-target estimate from the recent ramp rate.</summary>
+    void UpdatePlan(double? tempF)
+    {
+        if (_removeLbl == null || _estLbl == null) return;
+        double tC = (double)_target.Value;
+        string u = _useF ? "F" : "C";
+        _removeLbl.Text = $"Remove at {Disp(tC):0.#}\u00B0{u}";
+        if (tempF is not double tf) { _estLbl.Text = "Est. time \u2014 (waiting for readings)"; return; }
+        double tF = tC * 9 / 5 + 32;
+        double slope = 0;
+        if (_ramp.Count >= 2)
+        {
+            double mins = (_ramp[^1].T - _ramp[0].T).TotalMinutes;
+            if (mins > 0.5) slope = (_ramp[^1].F - _ramp[0].F) / mins;
+        }
+        string rampTxt = $"{(slope >= 0 ? "+" : "")}{slope:0.##}\u00B0{u}/min";
+        if (_alarmChk.Checked && tf >= tF)
+        {
+            _estLbl.Text = $"DONE \u2014 pull it now   \u00B7   ramp {rampTxt}";
+            _estLbl.ForeColor = Theme.Red;
+        }
+        else if (slope < 0.1)
+        {
+            _estLbl.Text = $"Est. \u2014 (ramp {rampTxt})";
+            _estLbl.ForeColor = Theme.Dim;
+        }
+        else
+        {
+            double mins = (tF - tf) / slope;
+            string m = mins > 999 ? "999+" : ((int)Math.Round(mins)).ToString();
+            _estLbl.Text = $"Est. time {m} min   \u00B7   ramp {rampTxt}";
+            _estLbl.ForeColor = Theme.Accent;
+        }
     }
 
     void DrawLed(Panel p, Color c)
@@ -905,6 +1040,7 @@ class MainForm : Form
         _unitBtn.Text = _useF ? "\u00B0F" : "\u00B0C";
         _gauge.UseF = _useF;
         _chart.UseF = _useF;
+        UpdatePlan(null);
         _gauge.Invalidate(); _chart.Invalidate();
         UpdateReadoutLabels();
         Log($"units: {(_useF ? "\u00B0F" : "\u00B0C")}");
@@ -940,6 +1076,11 @@ class MainForm : Form
             _gauge.TempC = tempC;
             _gauge.Invalidate();
             _chart.Add(tempC);
+
+            // estimator feed: rolling 10-min ramp window
+            _ramp.Add((DateTime.Now, tempC * 9 / 5 + 32));
+            while (_ramp.Count > 2 && _ramp[0].T < DateTime.Now.AddMinutes(-10)) _ramp.RemoveAt(0);
+            UpdatePlan(tempC * 9 / 5 + 32);
 
             if (_csvChk.Checked && _csv == null) StartCsv();
             _csv?.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss},{raw},{battPct:0.0},{aux:0.00},{status},{tempC:0.00},{tempC * 9 / 5 + 32:0.00}");
