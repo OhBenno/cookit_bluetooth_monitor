@@ -272,7 +272,7 @@ class TempChart : Control
 // ------------------------------------------------------------------ BLE
 class BleProbe
 {
-    public event Action<int, double, double, int, byte[]>? Reading;   // raw, ambientC, bodyC, battery%, frame
+    public event Action<int, double, double, int, byte[]>? Reading;   // raw, auxC, battPct, statusByte, frame
     public event Action<string>? Status;
     public event Action<bool>? Connected;
 
@@ -334,11 +334,15 @@ class BleProbe
                             byte[] data = e.CharacteristicValue.ToArray();
                             if (data.Length >= 8 && data[0] == 0x0A && data[1] != 0 && data[1] == 0x34)
                             {
-                                int raw = (data[2] << 8) | data[3];           // tip raw16
-                                double body = ((data[4] << 8) | data[5]) / 100.0;  // probe body / 2nd channel
-                                double amb = ((data[6] << 8) | data[7]) / 100.0;   // ambient (was wrongly using body)
-                                int batt = data.Length >= 14 ? data[13] : -1;      // battery % (byte 13, best guess)
-                                Reading?.Invoke(raw, amb, body, batt, data);
+                                int raw = (data[2] << 8) | data[3];                   // tip raw16
+                                // data[4..5]: aux thermal channel - inverse-tracks tip temp (17.1 at room, ~10.3 at 224F).
+                                // Verified by the 13:06 probe-removal curve in probe_log_20261214_125210.csv. NOT a battery.
+                                double aux = ((data[4] << 8) | data[5]) / 100.0;
+                                // data[6..7]: battery gauge - quantized 10%/level, % = raw/25.6 clipped to 0..100.
+                                // Fits: 2440-2696=95-105% (charged), 2184/1928=85/75% (midday), 1672=65%, 1416=55%.
+                                double battPct = Math.Clamp(((data[6] << 8) | data[7]) / 25.6, 0, 100);
+                                int status = data.Length >= 14 ? data[13] : -1;       // status byte (constantly 0x50=80, not battery)
+                                Reading?.Invoke(raw, aux, battPct, status, data);
                             }
                         }
                         catch { /* transient */ }
@@ -921,13 +925,13 @@ class MainForm : Form
     }
 
     // ------------------------------------------------------------- readings
-    void OnReading(int raw, double amb, double body, int batt, byte[] frame)
+    void OnReading(int raw, double aux, double battPct, int status, byte[] frame)
     {
         double tempC = CalA * raw + CalB;
         BeginInvoke(() =>
         {
             _bigTemp.Text = $"{Disp(tempC):0.#}";
-            _subInfo.Text = $"raw {raw,5}   {DateTime.Now:HH:mm:ss}";
+            _subInfo.Text = $"raw {raw,5}   bat {battPct,3:0}%   {DateTime.Now:HH:mm:ss}";
             _all.Add(tempC);
             _min = Math.Min(_min, tempC);
             _max = Math.Max(_max, tempC);
@@ -938,7 +942,7 @@ class MainForm : Form
             _chart.Add(tempC);
 
             if (_csvChk.Checked && _csv == null) StartCsv();
-            _csv?.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss},{raw},{amb:0.00},{body:0.00},{batt},{tempC:0.00},{tempC * 9 / 5 + 32:0.00}");
+            _csv?.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss},{raw},{battPct:0.0},{aux:0.00},{status},{tempC:0.00},{tempC * 9 / 5 + 32:0.00}");
 
             if (_alarmOn && !_alarmFired && tempC >= (double)_target.Value)
             {
@@ -964,7 +968,7 @@ class MainForm : Form
             string path = Path.Combine(AppContext.BaseDirectory,
                 $"probe_log_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
             _csv = new StreamWriter(path) { AutoFlush = true };
-            _csv.WriteLine("time,raw,int_a,int_b,flag_byte,temp_c,temp_f");
+            _csv.WriteLine("time,raw,batt_pct,aux,status_byte,temp_c,temp_f");
             Log($"logging to {Path.GetFileName(path)}");
         }
         catch (Exception ex) { Log($"CSV failed: {ex.Message}"); _csvChk.Checked = false; }
