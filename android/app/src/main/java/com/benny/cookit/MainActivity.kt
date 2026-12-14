@@ -443,10 +443,13 @@ class MainActivity : ComponentActivity() {
     }
 
     fun stopAlarm() {
-        if (!alarmFired) return
         alarmFired = false
         ledOn = false
         log("--- alarm dismissed ---")
+        cancelAlarmHardware()
+    }
+
+    private fun cancelAlarmHardware() {
         try {
             (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel()
         } catch (_: Exception) {}
@@ -486,7 +489,7 @@ class MainActivity : ComponentActivity() {
         ble.connect(addr)
     }
     fun disconnect() { ble.disconnect() }
-    fun disarm() { alarmFired = false; ledOn = false }
+    fun disarm() { alarmFired = false; ledOn = false; cancelAlarmHardware() }
 }
 
 // ------------------------------------------------------------------ UI
