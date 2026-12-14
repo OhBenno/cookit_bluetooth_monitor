@@ -923,9 +923,10 @@ class MainForm : Form
         double tempC = CalA * raw + CalB;
         BeginInvoke(() =>
         {
+            string u = _useF ? "\u00B0F" : "\u00B0C";
             _bigTemp.Text = $"{Disp(tempC):0.#}";
-            _subInfo.Text = $"raw {raw,5}  amb {amb:0.0}\u00B0C  body {body:0.0}\u00B0C" +
-                            (batt >= 0 ? $"  batt {batt}%" : "") + $"  {DateTime.Now:HH:mm:ss}";
+            _subInfo.Text = $"raw {raw,5}  amb {Disp(amb):0.0}{u}  body {Disp(body):0.0}{u}" +
+                            $"  {DateTime.Now:HH:mm:ss}";
             _all.Add(tempC);
             _min = Math.Min(_min, tempC);
             _max = Math.Max(_max, tempC);
