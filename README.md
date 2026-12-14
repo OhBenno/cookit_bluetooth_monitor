@@ -1,7 +1,7 @@
 # CookIt Monitor
 
-**Android app** for MW2 / iCooker-style Bluetooth cooking temperature probes
-(e.g. the Masterbuilt MW2 probe).
+**Android app** for CookIt-style Bluetooth cooking temperature probes
+(e.g. the iCooker probe).
 
 ![CookIt Monitor on Pixel](docs/screenshot-android.png)
 
