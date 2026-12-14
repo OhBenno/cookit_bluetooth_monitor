@@ -526,7 +526,7 @@ class MainForm : Form
         };
         _subInfo = new Label
         {
-            Text = "raw -----   amb --.-\u00B0C", ForeColor = Theme.Dim, Dock = DockStyle.Fill,
+            Text = "raw -----", ForeColor = Theme.Dim, Dock = DockStyle.Fill,
             Font = new Font("Consolas", 9), TextAlign = ContentAlignment.MiddleCenter
         };
         var stats = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 2 };
@@ -923,10 +923,8 @@ class MainForm : Form
         double tempC = CalA * raw + CalB;
         BeginInvoke(() =>
         {
-            string u = _useF ? "\u00B0F" : "\u00B0C";
             _bigTemp.Text = $"{Disp(tempC):0.#}";
-            _subInfo.Text = $"raw {raw,5}  amb {Disp(amb):0.0}{u}  body {Disp(body):0.0}{u}" +
-                            $"  {DateTime.Now:HH:mm:ss}";
+            _subInfo.Text = $"raw {raw,5}   {DateTime.Now:HH:mm:ss}";
             _all.Add(tempC);
             _min = Math.Min(_min, tempC);
             _max = Math.Max(_max, tempC);
@@ -963,7 +961,7 @@ class MainForm : Form
             string path = Path.Combine(AppContext.BaseDirectory,
                 $"probe_log_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
             _csv = new StreamWriter(path) { AutoFlush = true };
-            _csv.WriteLine("time,raw,ambient_c,body_c,battery_pct,temp_c,temp_f");
+            _csv.WriteLine("time,raw,int_a,int_b,flag_byte,temp_c,temp_f");
             Log($"logging to {Path.GetFileName(path)}");
         }
         catch (Exception ex) { Log($"CSV failed: {ex.Message}"); _csvChk.Checked = false; }
