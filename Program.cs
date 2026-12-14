@@ -365,9 +365,12 @@ class BleProbe
 // ------------------------------------------------------------------ main form
 class MainForm : Form
 {
-    // calibration 2026-12-13: rolling boil 100.0C @ raw 307 + room air 22.0C @ raw 1267
-    // (old 2026-12-07 fit was off at the hot end: read 86.6C in boiling water)
-    const double CalA = -0.08125, CalB = 124.94;
+    // calibration 2026-12-14 (baseline: reference oven probe @ 225.0F):
+    //   oven-air plateau 107.22C (225.0F) @ raw 298.3  +  room air 22.0C @ raw 1267
+    //   (previous fit read 213.3F in this same 225F air)
+    // previous 2026-12-13 fit — rolling boil 100.0C @ raw 307 + room 22.0C @ raw 1267:
+    //   CalA = -0.08125, CalB = 124.94   (kept for revert)
+    const double CalA = -0.087976, CalB = 133.465;
 
     static readonly string ConfigFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
