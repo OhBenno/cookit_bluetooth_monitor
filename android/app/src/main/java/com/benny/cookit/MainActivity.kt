@@ -292,6 +292,7 @@ class MainActivity : ComponentActivity() {
     var doneIdx by mutableStateOf(1)
     var alarmOn by mutableStateOf(true)
     var alarmFired by mutableStateOf(false)
+    var targetReachedAt by mutableStateOf<Long?>(null)
     var windowMin by mutableStateOf(5)
     var ledOn by mutableStateOf(false)
     var lastFrameAt by mutableStateOf(0L)
@@ -405,6 +406,10 @@ class MainActivity : ComponentActivity() {
         csvRows.add("$ts,${f.raw},${"%.1f".format(f.battPct)},${"%.2f".format(f.aux)},${f.status},${"%.2f".format(tC)},${"%.2f".format(tF)}")
 
         val tgt = targetF()
+        if (tgt > 0 && tF >= tgt && targetReachedAt == null) {
+            targetReachedAt = now
+            log("target ${tgt.toInt()}F reached")
+        }
         if (alarmOn && tgt > 0 && !alarmFired && tF >= tgt) fireAlarm(tgt)
     }
 
@@ -781,6 +786,7 @@ fun CookPlanCard(a: MainActivity) {
                             a.meatIdx = i
                             a.doneIdx = if (p.doneness.size > 1) 1 else 0
                             a.alarmFired = false
+                            a.targetReachedAt = null
                             meatExp = false
                         })
                 }
@@ -804,7 +810,7 @@ fun CookPlanCard(a: MainActivity) {
                         onClick = {
                             a.doneIdx = i; doneExp = false
                             if (d.targetF > 0) {
-                                a.alarmOn = true; a.alarmFired = false
+                                a.alarmOn = true; a.alarmFired = false; a.targetReachedAt = null
                                 a.log("cook plan: ${preset.name} - ${d.label}")
                             }
                         })
@@ -818,12 +824,17 @@ fun CookPlanCard(a: MainActivity) {
             else "Free cook - manual target",
             color = T.Red, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(3.dp))
-        Text(estText(a), color = if (a.alarmFired) T.Red else T.Orange, fontSize = 13.5.sp)
+        val eta = estLines(a)
+        Text(eta[0], color = if (a.alarmFired) T.Red else T.Orange,
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        if (eta.size > 1 && eta[1].isNotEmpty())
+            Text(eta[1], color = T.Dim, fontSize = 12.sp)
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = a.alarmOn, onCheckedChange = {
                 a.alarmOn = it
-                if (!it) a.disarm() else a.log("alarm armed at ${a.targetF().toInt()}F")
+                if (!it) a.disarm()
+                else { a.targetReachedAt = null; a.log("alarm armed at ${a.targetF().toInt()}F") }
             })
             Text("alarm", color = T.Text, fontSize = 13.sp)
             Spacer(Modifier.weight(1f))
@@ -850,22 +861,76 @@ fun CookPlanCard(a: MainActivity) {
     }
 }
 
-fun estText(a: MainActivity): String {
-    val tgt = a.targetF()
-    if (tgt <= 0) return "free cook - pick a finish for an estimate"
-    val tf = a.tempF ?: return "waiting for readings..."
-    var slope = 0.0
-    if (a.ramp.size >= 2) {
-        val mins = (a.ramp.last().first - a.ramp.first().first) / 60000.0
-        if (mins > 0.5) slope = (a.ramp.last().second - a.ramp.first().second) / mins
+/** Least-squares ramp rate (°F per minute) over readings within the last
+ *  windowMs (Long.MAX_VALUE = whole recorded history). Null if not enough data. */
+fun slopeOver(points: List<Pair<Long, Double>>, nowMs: Long, windowMs: Long): Double? {
+    val win = if (windowMs == Long.MAX_VALUE) points
+              else points.filter { it.first >= nowMs - windowMs }
+    if (win.size < 4) return null
+    if ((win.last().first - win.first().first) < 120_000L) return null
+    val t0 = win.first().first
+    var sx = 0.0; var sy = 0.0; var sxx = 0.0; var sxy = 0.0
+    for ((t, y) in win) {
+        val x = (t - t0) / 60000.0
+        sx += x; sy += y; sxx += x * x; sxy += x * y
     }
-    val rampTxt = "ramp " + String.format(Locale.US, "%+.1f", slope) +
-        "°" + unit(a.useF) + "/min"
-    if (a.alarmOn && tf >= tgt) return "DONE - pull it now  ·  $rampTxt"
-    if (slope < 0.1) return "Est. - stalled ($rampTxt)"
+    val n = win.size
+    val den = n * sxx - sx * sx
+    if (kotlin.math.abs(den) < 1e-9) return null
+    return (n * sxy - sx * sy) / den
+}
+
+/** Two lines: [0] headline (ETA / stall / done), [1] detail (ramp + window). */
+fun estLines(a: MainActivity): List<String> {
+    val tgt = a.targetF()
+    if (tgt <= 0) return listOf("free cook - pick a finish for an estimate")
+    val tf = a.tempF ?: return listOf("waiting for readings...")
+    val now = System.currentTimeMillis()
+    val u = unit(a.useF)
+    if (tf >= tgt && a.alarmOn) {
+        val at = a.targetReachedAt
+        return if (at != null)
+            listOf("DONE - pull it now (hit ${tgt.toInt()}°$u at " +
+                SimpleDateFormat("HH:mm", Locale.US).format(Date(at)) + ")")
+        else listOf("DONE - pull it now")
+    }
+    val pts = a.points
+    val s15 = slopeOver(pts, now, 15 * 60_000L)
+    val s60 = slopeOver(pts, now, 60 * 60_000L)
+    val sFull = slopeOver(pts, now, Long.MAX_VALUE)
+    val s5 = slopeOver(pts, now, 5 * 60_000L)
+    fun fmtS(s: Double) = String.format(Locale.US, "%+.1f", s)
+    // Prefer the freshest meaningful window; fall back to older ones if stalled
+    val chosen: Pair<Double, String>? = when {
+        s15 != null && s15 >= 0.1 -> s15 to "last 15 min"
+        s5 != null && s5 >= 0.1 -> s5 to "last 5 min"
+        s60 != null && s60 >= 0.1 -> s60 to "last hour"
+        sFull != null && sFull >= 0.1 -> sFull to "whole cook"
+        else -> null
+    }
+    if (chosen == null) {
+        val any = s15 ?: s5 ?: s60 ?: sFull
+        return if (any != null)
+            listOf("stalled - no rise lately",
+                "holding at " + "%.1f".format(tf) + u +
+                " · target " + tgt.toInt() + u + " · ramp " + fmtS(any) + "/min")
+        else listOf("Est. - watching...",
+            "need a couple of minutes of readings first")
+    }
+    val (slope, winLabel) = chosen
     val mins = (tgt - tf) / slope
-    val m = if (mins > 999) "999+" else kotlin.math.round(mins).toInt().toString()
-    return "Est. time $m min  ·  $rampTxt"
+    val clock = SimpleDateFormat("HH:mm", Locale.US)
+        .format(Date(now + (mins * 60000).toLong()))
+    val minsTxt = when {
+        mins < 1 -> "<1"
+        mins > 999 -> "999+"
+        else -> kotlin.math.round(mins).toInt().toString()
+    }
+    val stalledNote = if (s15 != null && s15 < 0.1 && winLabel != "last 5 min")
+        " · stalled lately" else ""
+    return listOf(
+        "ETA $clock · in ~$minsTxt min",
+        "ramp " + fmtS(slope) + "°$u/min ($winLabel)$stalledNote")
 }
 
 @Composable
