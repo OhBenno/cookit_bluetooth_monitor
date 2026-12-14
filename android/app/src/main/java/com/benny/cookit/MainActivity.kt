@@ -160,6 +160,18 @@ class Ble(private val ctx: Context) {
     private var scanCb: ScanCallback? = null
     var userDisconnect = false
 
+    // connection bookkeeping - one link at a time, no duplicate connectGatt storms
+    var isConnected = false; private set
+    private var connecting = false
+    private var connectGen = 0
+    private val watchdog = Handler(Looper.getMainLooper())
+    private var watchdogRun: Runnable? = null
+
+    private fun clearWatchdog() {
+        watchdogRun?.let { watchdog.removeCallbacks(it) }
+        watchdogRun = null
+    }
+
     val scanner get() = adapter?.bluetoothLeScanner
 
     @SuppressLint("MissingPermission")
@@ -197,20 +209,31 @@ class Ble(private val ctx: Context) {
 
     @SuppressLint("MissingPermission")
     fun connect(addr: String) {
+        if (isConnected) { onStatus?.invoke("already connected"); return }
+        if (connecting) { onStatus?.invoke("connect already in progress"); return }
         userDisconnect = false
         stopScan()
-        onStatus?.invoke("Connecting...")
         val d = adapter?.getRemoteDevice(addr)
         if (d == null) { onStatus?.invoke("device not found (out of range?)"); return }
+        connecting = true
+        val gen = ++connectGen
+        onStatus?.invoke("Connecting...")
+        // close any stale gatt from a previous attempt
+        try { gatt?.close() } catch (_: Exception) {}
         gatt = d.connectGatt(ctx, false, object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+                if (gen != connectGen || g !== gatt) return   // stale callback from an old attempt
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> {
+                        clearWatchdog()
                         onStatus?.invoke("Connected - discovering...")
                         try { g.discoverServices() }
                         catch (e: Exception) { onStatus?.invoke("discover failed: ${e.message}") }
                     }
                     BluetoothProfile.STATE_DISCONNECTED -> {
+                        clearWatchdog()
+                        connecting = false
+                        isConnected = false
                         onConnected?.invoke(false)
                         onStatus?.invoke("Disconnected")
                         try { g.close() } catch (_: Exception) {}
@@ -218,7 +241,9 @@ class Ble(private val ctx: Context) {
                 }
             }
             override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+                if (gen != connectGen || g !== gatt) return
                 if (status != BluetoothGatt.GATT_SUCCESS) {
+                    connecting = false
                     onStatus?.invoke("GATT discovery failed ($status)"); return
                 }
                 var n = 0
@@ -239,24 +264,43 @@ class Ble(private val ctx: Context) {
                         android.util.Log.w("CookIt", "subscribe failed ${c.uuid}: ${e.message}")
                     }
                 }
+                connecting = false
+                isConnected = n > 0
                 onStatus?.invoke(if (n > 0) "Connected ($n channel(s))" else "Connected but no notify channels")
                 onConnected?.invoke(true)
             }
             override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, v: ByteArray) {
+                if (gen != connectGen || g !== gatt) return
                 onFrame?.invoke(v)
             }
             @Suppress("DEPRECATION")
             override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+                if (gen != connectGen || g !== gatt) return
                 onFrame?.invoke(c.value)
             }
             override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
                 android.util.Log.d("CookIt", "onDescriptorWrite ${d.characteristic.uuid} status=$status")
             }
         }, BluetoothDevice.TRANSPORT_LE)
+        // if nothing happens within 20 s, reset so the user/reconnect logic can retry
+        val w = Runnable {
+            if (gen == connectGen && !isConnected) {
+                connecting = false
+                onStatus?.invoke("connect timed out - will retry")
+                try { gatt?.close() } catch (_: Exception) {}
+                gatt = null
+            }
+        }
+        watchdogRun = w
+        watchdog.postDelayed(w, 20_000)
     }
 
     fun disconnect() {
         userDisconnect = true
+        connectGen++          // invalidate all pending callbacks
+        clearWatchdog()
+        connecting = false
+        isConnected = false
         try { gatt?.disconnect() } catch (_: Exception) {}
         try { gatt?.close() } catch (_: Exception) {}
         gatt = null

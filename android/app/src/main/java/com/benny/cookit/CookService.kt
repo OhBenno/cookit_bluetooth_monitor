@@ -62,6 +62,7 @@ class CookService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
     private var lastNotifAt = 0L
+    private var pendingNotif = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -70,8 +71,12 @@ class CookService : Service() {
         instance = this
         val b = CookApp.ble
         b.onFrame = { bytes -> main.post { onServiceFrame(bytes) } }
-        b.onStatus = { s -> main.post { lastStatus = s; uiStatus?.invoke(s); refreshNotif(true) } }
-        b.onConnected = { up -> main.post { connectedUp = up; uiConnected?.invoke(up); refreshNotif(true) } }
+        b.onStatus = { s -> main.post {
+            android.util.Log.i("CookItSvc", "status: $s")
+            lastStatus = s; uiStatus?.invoke(s); refreshNotif(true) } }
+        b.onConnected = { up -> main.post {
+            android.util.Log.i("CookItSvc", "connected=$up")
+            connectedUp = up; uiConnected?.invoke(up); refreshNotif(true) } }
         b.onDevices = { list -> main.post { uiDevices?.invoke(list) } }
         maybeAutoconnect()
     }
@@ -131,7 +136,14 @@ class CookService : Service() {
 
     private fun refreshNotif(force: Boolean) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastNotifAt < 4000) return
+        if (now - lastNotifAt < 2000) {
+            // coalesce: schedule one trailing update instead of a storm
+            if (!pendingNotif) {
+                pendingNotif = true
+                main.postDelayed({ pendingNotif = false; refreshNotif(true) }, 2100)
+            }
+            return
+        }
         lastNotifAt = now
         try {
             getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotif())
