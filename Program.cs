@@ -742,7 +742,6 @@ class MainForm : Form
             BackColor = Theme.Bg, ForeColor = Theme.Text, Font = Theme.F(9),
             Margin = new Padding(0, 3, 0, 3), FlatStyle = FlatStyle.Flat
         };
-        c.FlatAppearance.BorderColor = Theme.PanelEdge;
         return c;
     }
 
