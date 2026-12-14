@@ -445,7 +445,8 @@ class MainActivity : ComponentActivity() {
     fun stopAlarm() {
         alarmFired = false
         ledOn = false
-        log("--- alarm dismissed ---")
+        alarmOn = false
+        log("--- alarm dismissed (alarm turned off) ---")
         cancelAlarmHardware()
     }
 
@@ -489,7 +490,12 @@ class MainActivity : ComponentActivity() {
         ble.connect(addr)
     }
     fun disconnect() { ble.disconnect() }
-    fun disarm() { alarmFired = false; ledOn = false; cancelAlarmHardware() }
+    fun disarm() {
+        alarmFired = false
+        ledOn = false
+        cancelAlarmHardware()
+        log("alarm switched off - dismissed")
+    }
 }
 
 // ------------------------------------------------------------------ UI
