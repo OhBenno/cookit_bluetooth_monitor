@@ -48,7 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawIntoCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -398,7 +398,7 @@ class MainActivity : ComponentActivity() {
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle("Target reached!")
                 .setContentText("Pull the meat at ${tgt.toInt()}F")
-                .setPriority(NotificationCompat.IMPORTANCE_HIGH)
+                .setPriority(NotificationManager.IMPORTANCE_HIGH)
                 .setAutoCancel(true)
                 .build()
             getSystemService(NotificationManager::class.java).notify(1, n)
@@ -551,14 +551,14 @@ fun HeroCard(a: MainActivity) {
             Stat("MIN", a.minT?.let { "${"%.0f".format(disp(it, a.useF))}°" } ?: "—")
             Stat("MAX", a.maxT?.let { "${"%.0f".format(disp(it, a.useF))}°" } ?: "—")
             Stat("AVG", if (a.cntT > 0) "${"%.0f".format(disp(a.sumT / a.cntT, a.useF))}°" else "—")
-            Stat("READINGS", a.cntT.toString())
+            Stat("READINGS", a.cntT.toString(), Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-fun Stat(label: String, value: String) {
-    Column(Modifier.weight(1f)) {
+fun Stat(label: String, value: String, mod: Modifier = Modifier) {
+    Column(mod) {
         Text(label, color = T.Dim, fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp)
         Text(value, color = T.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -811,7 +811,7 @@ fun cookFieldColors() = OutlinedTextFieldDefaults.colors(
 val Monospace = androidx.compose.ui.text.font.FontFamily.Monospace
 
 @Composable
-fun OrangeButton(text: String, enabled: Boolean = true, onClick: () -> Unit, mod: Modifier = Modifier) {
+fun OrangeButton(text: String, enabled: Boolean = true, mod: Modifier = Modifier, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled,
         colors = ButtonDefaults.buttonColors(
             containerColor = T.Orange, contentColor = T.Bg,
