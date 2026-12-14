@@ -83,7 +83,8 @@ object CookLogic {
     data class Frame(val raw: Int, val aux: Double, val battPct: Double, val status: Int)
 
     fun parse(b: ByteArray): Frame? {
-        if (b.size < 8 || b[0] != 0x0A.toByte() || b[1] != 0x34.toByte()) return null
+        // header is 0A 34 over some links, 8A 34 over others (high bit set) - mask it off
+        if (b.size < 8 || (b[0].toInt() and 0x7F) != 0x0A || b[1] != 0x34.toByte()) return null
         fun u16(i: Int) = ((b[i].toInt() and 0xFF) shl 8) or (b[i + 1].toInt() and 0xFF)
         return Frame(
             u16(2),
@@ -224,14 +225,18 @@ class Ble(private val ctx: Context) {
                     val p = c.properties
                     val notify = p and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0 ||
                                  p and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0
+                    android.util.Log.d("CookIt", "char ${c.uuid} props=$p notify=$notify")
                     if (!notify) continue
                     try {
                         g.setCharacteristicNotification(c, true)
                         c.getDescriptor(CCCD)?.let {
-                            g.writeDescriptor(it, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                        }
+                            val ok = g.writeDescriptor(it, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                            android.util.Log.d("CookIt", "writeDescriptor ${c.uuid} queued=$ok")
+                        } ?: android.util.Log.w("CookIt", "no CCCD on ${c.uuid}")
                         n++
-                    } catch (_: Exception) {}
+                    } catch (e: Exception) {
+                        android.util.Log.w("CookIt", "subscribe failed ${c.uuid}: ${e.message}")
+                    }
                 }
                 onStatus?.invoke(if (n > 0) "Connected ($n channel(s))" else "Connected but no notify channels")
                 onConnected?.invoke(true)
@@ -242,6 +247,10 @@ class Ble(private val ctx: Context) {
             @Suppress("DEPRECATION")
             override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
                 onFrame?.invoke(c.value)
+            }
+            override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+                android.util.Log.d("CookIt", "onDescriptorWrite ${d.characteristic.uuid} status=$status")
+                onStatus?.invoke("CCCD ${d.characteristic.uuid.toString().takeLast(4)} write: $status")
             }
         }, BluetoothDevice.TRANSPORT_LE)
     }
@@ -359,7 +368,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onFrame(bytes: ByteArray) {
-        val f = CookLogic.parse(bytes) ?: return
+        android.util.Log.d("CookIt", "frame ${bytes.size}B: " +
+            bytes.joinToString(" ") { "%02X".format(it) })
+        if (bytes.size >= 8 && bytes[0] == 0x0A.toByte() && bytes[1] != 0x34.toByte())
+            log("frame header ${"%02X %02X".format(bytes[0], bytes[1])} - parsing anyway")
+        val f = CookLogic.parse(bytes) ?: run {
+            log("unparsed frame (${bytes.size}B)")
+            return
+        }
         val tC = CookLogic.tempC(f.raw)
         val tF = tC * 9.0 / 5.0 + 32.0
         val now = System.currentTimeMillis()
