@@ -266,7 +266,7 @@ class Ble(private val ctx: Context) {
 // ------------------------------------------------------------------ activity
 class MainActivity : ComponentActivity() {
 
-    private val ble = Ble(this)
+    private val ble get() = CookApp.ble
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("cookit", Context.MODE_PRIVATE) }
 
@@ -316,10 +316,11 @@ class MainActivity : ComponentActivity() {
             getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         }
 
-        ble.onFrame = { bytes -> handler.post { onFrame(bytes) } }
-        ble.onStatus = { s -> handler.post { statusText = s; log(s) } }
-        ble.onDevices = { list -> handler.post { devices = list } }
-        ble.onConnected = { up -> handler.post { onConnected(up) } }
+        CookService.start(this)
+        CookService.uiFrame = { bytes -> handler.post { onFrame(bytes) } }
+        CookService.uiStatus = { s -> handler.post { statusText = s; log(s) } }
+        CookService.uiDevices = { list -> handler.post { devices = list } }
+        CookService.uiConnected = { up -> handler.post { onConnected(up) } }
 
         setContent { CookItTheme { MainUi(this) } }
         requestPerms()
